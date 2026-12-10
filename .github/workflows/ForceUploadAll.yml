@@ -1,0 +1,6 @@
+on:
+  workflow_dispatch:
+    
+jobs:
+  upload:
+    uses: setankbattles/workflows/.github/workflows/forceUploadAll.yml@main

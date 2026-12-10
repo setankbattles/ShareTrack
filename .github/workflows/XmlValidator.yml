@@ -1,0 +1,10 @@
+on:
+  workflow_dispatch:
+  pull_request:
+    branches:
+      - main
+      - stable
+    
+jobs:
+  upload:
+    uses: setankbattles/workflows/.github/workflows/XmlValidator.yml@main
