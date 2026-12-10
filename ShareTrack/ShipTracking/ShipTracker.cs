@@ -58,7 +58,7 @@ namespace StarCore.ShareTrack.ShipTracking
             {
                 Grid.OnClose -= OnClose;
                 Grid.OnGridSplit -= OnGridSplit;
-                var oldGridGroup = Grid.GetGridGroup(GridLinkTypeEnum.Physical);
+                var oldGridGroup = Grid.GetGridGroup(GridLinkTypeEnum.Mechanical);
                 if (oldGridGroup != null)
                 {
                     oldGridGroup.OnGridAdded -= OnGridAdd;
@@ -75,7 +75,7 @@ namespace StarCore.ShareTrack.ShipTracking
 
             Grid = newGrid;
             var allAttachedGrids = new List<IMyCubeGrid>();
-            var newGridGroup = Grid.GetGridGroup(GridLinkTypeEnum.Physical);
+            var newGridGroup = Grid.GetGridGroup(GridLinkTypeEnum.Mechanical);
             if (newGridGroup != null)
             {
                 newGridGroup.GetGrids(allAttachedGrids);
@@ -108,7 +108,7 @@ namespace StarCore.ShareTrack.ShipTracking
 
             Grid.OnClose += OnClose;
             Grid.OnGridSplit += OnGridSplit;
-            var gridGroup = Grid.GetGridGroup(GridLinkTypeEnum.Physical);
+            var gridGroup = Grid.GetGridGroup(GridLinkTypeEnum.Mechanical);
             if (gridGroup != null)
             {
                 gridGroup.OnGridAdded += OnGridAdd;
@@ -116,15 +116,19 @@ namespace StarCore.ShareTrack.ShipTracking
             }
 
             if (!TrackingManager.I.TrackedGrids.ContainsKey(Grid) && showOnHud)
+            {
+                foreach (var extTrack in TrackingManager.I.TrackedGrids.Keys)
+                {
+                    if (MyAPIGateway.GridGroups.HasConnection(Grid, extTrack, GridLinkTypeEnum.Mechanical))
+                        return;
+                }
                 TrackingManager.I.TrackedGrids.Add(Grid, this);
+            }
 
             Log.Info($"TransferToGrid completed for grid {Grid.DisplayName}");
 
             Update();
         }
-
-        private ShieldApi ShieldApi => AllGridsList.I.ShieldApi;
-        private FieldGeneratorAPI FieldGeneratorAPI => AllGridsList.I.FieldGeneratorAPI;
 
 
         public IMyCubeGrid Grid { get; private set; }
@@ -133,7 +137,17 @@ namespace StarCore.ShareTrack.ShipTracking
 
 
         public string GridName => Grid?.DisplayName;
-        public float Mass => ((MyCubeGrid)Grid).GetCurrentMass();
+        public float Mass
+        {
+            get
+            {
+                float mass;
+                ((MyCubeGrid)Grid).GetCurrentMass(out DryMass, out mass, GridLinkTypeEnum.Mechanical);
+                return mass;
+            }
+        }
+
+        public float DryMass = -1;
         public Vector3 Position => Grid.Physics.CenterOfMassWorld;
         public IMyFaction OwnerFaction => MyAPIGateway.Session?.Factions?.TryGetPlayerFaction(OwnerId);
         public string FactionName => OwnerFaction?.Name ?? "None";
@@ -146,7 +160,7 @@ namespace StarCore.ShareTrack.ShipTracking
             if (Grid != null)
             {
                 Grid.OnClose -= OnClose;
-                var gridGroup = Grid.GetGridGroup(GridLinkTypeEnum.Physical);
+                var gridGroup = Grid.GetGridGroup(GridLinkTypeEnum.Mechanical);
                 if (gridGroup != null)
                 {
                     gridGroup.OnGridAdded -= OnGridAdd;
@@ -192,15 +206,6 @@ namespace StarCore.ShareTrack.ShipTracking
             if (Grid?.Physics == null) // TODO transfer to a different grid
                 return;
 
-            if (ShieldApi.IsReady)
-            {
-                var shieldController = ShieldApi.GetShieldBlock(Grid);
-                if (shieldController == null)
-                    OriginalMaxShieldHealth = -1;
-                if (!ShieldApi.IsFortified(shieldController))
-                    OriginalMaxShieldHealth = MaxShieldHealth;
-            }
-
             // TODO: Update pilots
             foreach (var gridStat in _gridStats.Values)
             {
@@ -209,7 +214,7 @@ namespace StarCore.ShareTrack.ShipTracking
             }
 
             bool bufferIsFunctional = IsFunctional;
-            IsFunctional = TotalPowerBlocks > 0 && TotalTorque > 0 && CockpitCount > 0;
+            IsFunctional = TotalPowerBlocks > 0 && CockpitCount > 0 && WeaponCounts.Values.Sum() > 0;
             if (bufferIsFunctional != IsFunctional)
             {
                 TrackingManager.I.OnShipAliveChanged?.Invoke(Grid, IsFunctional);
@@ -242,87 +247,6 @@ namespace StarCore.ShareTrack.ShipTracking
             _gridStats.Remove(grid);
         }
 
-        public static void SpecialBlockRename(ref string blockDisplayName, IMyCubeBlock block)
-        {
-            var subtype = block.BlockDefinition.SubtypeName;
-            // WHY CAN'T WE JUST USE THE LATEST C# VERSION THIS IS UGLY AS HECK
-
-            if (block is IMyGasGenerator)
-                blockDisplayName = "H2O2Generator";
-            else if (block is IMyGasTank)
-                blockDisplayName = "HydrogenTank";
-            else if (block is IMyMotorStator && subtype == "SubgridBase")
-                blockDisplayName = "Invincible Subgrid";
-            else if (block is IMyUpgradeModule)
-                switch (subtype)
-                {
-                    case "LargeEnhancer":
-                        blockDisplayName = "Shield Enhancer";
-                        break;
-                    case "EmitterL":
-                    case "EmitterLA":
-                        blockDisplayName = "Shield Emitter";
-                        break;
-                    case "LargeShieldModulator":
-                        blockDisplayName = "Shield Modulator";
-                        break;
-                    case "DSControlLarge":
-                    case "DSControlTable":
-                        blockDisplayName = "Shield Controller";
-                        break;
-                    case "AQD_LG_GyroBooster":
-                        blockDisplayName = "Gyro Booster";
-                        break;
-                    case "AQD_LG_GyroUpgrade":
-                        blockDisplayName = "Large Gyro Booster";
-                        break;
-                }
-            else if (block is IMyReactor)
-                switch (subtype)
-                {
-                    case "LargeBlockLargeGenerator":
-                    case "LargeBlockLargeGeneratorWarfare2":
-                        blockDisplayName = "Large Reactor";
-                        break;
-                    case "LargeBlockSmallGenerator":
-                    case "LargeBlockSmallGeneratorWarfare2":
-                        blockDisplayName = "Small Reactor";
-                        break;
-                }
-            else if (block is IMyGyro)
-                switch (subtype)
-                {
-                    case "LargeBlockGyro":
-                        blockDisplayName = "Small Gyro";
-                        break;
-                    case "AQD_LG_LargeGyro":
-                        blockDisplayName = "Large Gyro";
-                        break;
-                }
-            else if (block is IMyCameraBlock)
-                switch (subtype)
-                {
-                    case "MA_Buster_Camera":
-                        blockDisplayName = "Buster Camera";
-                        break;
-                    case "LargeCameraBlock":
-                        blockDisplayName = "Camera";
-                        break;
-                }
-            else if (block is IMyLightingBlock && !(block is IMyReflectorLight)) blockDisplayName = "Light";
-            else if (block is IMyConveyor || block is IMyConveyorTube) blockDisplayName = "Conveyor";
-            else if (blockDisplayName.Contains("Buster")) blockDisplayName = "Buster Block";
-            else if (blockDisplayName.StartsWith("Armor Laser")) blockDisplayName = "Laser Armor";
-            //else if (!(block is IMyTerminalBlock)) blockDisplayName = "CubeBlock"; // If this is ever an issue, look here.
-
-            //if (blockDisplayName.Contains("Letter")) blockDisplayName = "Letter";
-            //else if (blockDisplayName.Contains("Beam Block")) blockDisplayName = "Beam Block";
-            //else if (blockDisplayName.Contains("Window"))
-            //    blockDisplayName = "Window";
-            //else if (blockDisplayName.Contains("Neon"))
-            //    blockDisplayName = "Neon Tube";
-        }
-
 
         private static Vector3 ColorMaskToRgb(Vector3 colorMask)
         {
@@ -353,17 +277,8 @@ namespace StarCore.ShareTrack.ShipTracking
                 var angle = GetAngleBetweenDegree(gridPosition - camera.WorldMatrix.Translation,
                     camera.WorldMatrix.Forward);
 
-                var stealthed = ((uint)Grid.Flags & 0x1000000) > 0;
-
-                if (MasterSession.I.StealthApi?.IsReady ?? false)
-                {
-                    var mainStealthDrive = MasterSession.I.StealthApi.GetMainDrive(Grid);
-                    if (mainStealthDrive != null)
-                        stealthed |= MasterSession.I.StealthApi.GetStatus(mainStealthDrive) == 1;
-                }
-
                 var visible = !(newOrigin.X > 1 || newOrigin.X < -1 || newOrigin.Y > 1 || newOrigin.Y < -1) &&
-                              angle <= fov && !stealthed && IsFactionVisible();
+                              angle <= fov && IsFactionVisible();
 
                 var distance = Vector3D.Distance(camera.WorldMatrix.Translation, gridPosition);
                 _nametag.Scale = 1 - MathHelper.Clamp(distance / distanceThreshold, 0, 1) +
@@ -382,8 +297,6 @@ namespace StarCore.ShareTrack.ShipTracking
                     nameTagText += "\n" + GridName;
                 if (!IsFunctional)
                     nameTagText += "<color=white>:[Dead]";
-                if (FieldGenerator != null)
-                    nameTagText += IsSiegeActive ? " <color=yellow>[SIEGED]" : "";
 
                 _nametag.Message.Append(nameTagText.TrimStart('\n'));
                 _nametag.Offset = -_nametag.GetTextLength() / 2;
@@ -520,23 +433,6 @@ namespace StarCore.ShareTrack.ShipTracking
             }
         }
 
-        public Dictionary<string, int> SpecialBlockCounts
-        {
-            get
-            {
-                var blockCounts = new Dictionary<string, int>();
-                foreach (var stats in _gridStats.Values)
-                foreach (var kvp in stats.SpecialBlockCounts)
-                {
-                    if (!blockCounts.ContainsKey(kvp.Key))
-                        blockCounts.Add(kvp.Key, 0);
-                    blockCounts[kvp.Key] += kvp.Value;
-                }
-
-                return blockCounts;
-            }
-        }
-
         #endregion
 
         #region BattlePoint Stats
@@ -612,46 +508,6 @@ namespace StarCore.ShareTrack.ShipTracking
 
         #endregion
 
-        #region Shield Stats
-
-        public float OriginalMaxShieldHealth = -1;
-
-        public float MaxShieldHealth
-        {
-            get
-            {
-                var shieldController = ShieldApi.GetShieldBlock(Grid);
-                if (shieldController == null)
-                    return -1;
-                return ShieldApi.GetMaxHpCap(shieldController);
-            }
-        }
-
-        public float CurrentShieldPercent
-        {
-            get
-            {
-                var shieldController = ShieldApi.GetShieldBlock(Grid);
-                if (shieldController == null)
-                    return -1;
-                return ShieldApi.GetShieldPercent(shieldController) * (OriginalMaxShieldHealth == -1 ? 1 : ShieldApi.GetMaxHpCap(shieldController)/OriginalMaxShieldHealth);
-            }
-        }
-
-        public float CurrentShieldHeat
-        {
-            get
-            {
-                var shieldController = ShieldApi.GetShieldBlock(Grid);
-                if (shieldController == null)
-                    return -1;
-                
-                return ShieldApi.GetShieldHeat(shieldController);
-            }
-        }
-
-        #endregion
-
         #region Weapon Stats
 
         public Dictionary<string, int> WeaponCounts
@@ -678,33 +534,6 @@ namespace StarCore.ShareTrack.ShipTracking
 
         #endregion
 
-        #region Field Generator Stats
-        public IMyFunctionalBlock FieldGenerator => FieldGeneratorAPI.IsReady ? FieldGeneratorAPI.GetFirstFieldGeneratorOnGrid(Grid.EntityId) : null;
-
-        public bool IsSiegeActive
-        {
-            get
-            {
-                var fieldGenerator = FieldGeneratorAPI.GetFirstFieldGeneratorOnGrid(Grid.EntityId);
-                if (fieldGenerator == null) 
-                    return false;
-                return FieldGeneratorAPI.IsSiegeActive(fieldGenerator);
-            }
-        }
-
-        public float CurrentFieldPower
-        {
-            get
-            {
-                var fieldGenerator = FieldGeneratorAPI.GetFirstFieldGeneratorOnGrid(Grid.EntityId);
-                if (fieldGenerator == null)
-                    return 0;
-                return FieldGeneratorAPI.GetFieldPower(fieldGenerator);
-            }
-        }
-
-        public int GeneratorDisplayBlink;
-        #endregion
         #endregion
     }
 }

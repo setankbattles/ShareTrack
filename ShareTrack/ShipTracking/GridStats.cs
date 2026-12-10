@@ -129,7 +129,6 @@ namespace StarCore.ShareTrack.ShipTracking
         public int CockpitCount { get; private set; }
         public int PCU { get; private set; }
         public readonly Dictionary<string, int> BlockCounts = new Dictionary<string, int>();
-        public readonly Dictionary<string, int> SpecialBlockCounts = new Dictionary<string, int>();
         public float TotalThrust { get; private set; }
         public float TotalTorque { get; private set; }
         public int TotalPowerBlocks { get; private set; }
@@ -190,7 +189,6 @@ namespace StarCore.ShareTrack.ShipTracking
         private void UpdateGlobalStats()
         {
             BlockCounts.Clear();
-            SpecialBlockCounts.Clear();
 
             TotalThrust = 0;
             TotalTorque = 0;
@@ -215,24 +213,6 @@ namespace StarCore.ShareTrack.ShipTracking
                 {
                     TotalPowerBlocks++;
                 }
-
-                if (!AllGridsList.I.WeaponSubtytes.Contains(block.BlockDefinition.SubtypeId))
-                {
-                    var blockDisplayName = block.DefinitionDisplayNameText;
-                    if (blockDisplayName
-                        .Contains("Armor") && !blockDisplayName.StartsWith("Armor Laser")) // This is a bit stupid. TODO find a better way to sort out armor blocks.
-                        continue;
-
-                    if (!AllGridsList.PointValues.ContainsKey(block.BlockDefinition.SubtypeName))
-                        continue;
-
-                    float ignored = 0;
-                    AllGridsList.ClimbingCostRename(ref blockDisplayName, ref ignored);
-                    ShipTracker.SpecialBlockRename(ref blockDisplayName, block);
-                    if (!SpecialBlockCounts.ContainsKey(blockDisplayName))
-                        SpecialBlockCounts.Add(blockDisplayName, 0);
-                    SpecialBlockCounts[blockDisplayName]++;
-                }
             }
 
             BlockCount = ((MyCubeGrid)Grid).BlocksCount;
@@ -256,10 +236,6 @@ namespace StarCore.ShareTrack.ShipTracking
             {
                 var weaponDisplayName = weaponBlock.DefinitionDisplayNameText;
 
-                float thisClimbingCostMult = 0;
-
-                AllGridsList.ClimbingCostRename(ref weaponDisplayName, ref thisClimbingCostMult);
-
                 if (!WeaponCounts.ContainsKey(weaponDisplayName))
                     WeaponCounts.Add(weaponDisplayName, 0);
 
@@ -269,47 +245,10 @@ namespace StarCore.ShareTrack.ShipTracking
 
         private void CalculateCost(IMyCubeBlock block)
         {
-            int blockPoints;
             var blockDisplayName = block.DefinitionDisplayNameText;
-            if (!AllGridsList.PointValues.TryGetValue(block.BlockDefinition.SubtypeName, out blockPoints))
-                return;
-
-            float thisClimbingCostMult = 0;
-            AllGridsList.ClimbingCostRename(ref blockDisplayName, ref thisClimbingCostMult);
 
             if (!BlockCounts.ContainsKey(blockDisplayName))
                 BlockCounts.Add(blockDisplayName, 0);
-
-            int thisSpecialBlocksCount = BlockCounts[blockDisplayName]++;
-
-            string[] crossedGroup = AllGridsList.CrossedClimbingCostGroups.FirstOrDefault(l => l.Contains(blockDisplayName));
-            if (crossedGroup != null)
-            {
-                thisSpecialBlocksCount = crossedGroup.Where(g => g != blockDisplayName).Sum(groupName => BlockCounts.GetValueOrDefault(groupName, 0));
-            }
-
-            if (thisClimbingCostMult > 0)
-                blockPoints += (int)(blockPoints * thisSpecialBlocksCount * thisClimbingCostMult);
-
-            if (block is IMyThrust || block is IMyGyro)
-                MovementPoints += blockPoints;
-            if (block is IMyPowerProducer)
-                PowerPoints += blockPoints;
-            if (AllGridsList.I.WeaponSubtytes.Contains(block.BlockDefinition.SubtypeId))
-            {
-                // Weapons on subgrids have an extra 20% cost applied
-                //if (!IsPrimaryGrid)
-                //    blockPoints = (int)(blockPoints * 1.2f);
-
-                var validTargetTypes = new List<string>();
-                WcApi.GetTurretTargetTypes((MyEntity)block, validTargetTypes);
-                if (validTargetTypes.Contains("Projectiles"))
-                    PointDefensePoints += blockPoints;
-                else
-                    OffensivePoints += blockPoints;
-            }
-
-            BattlePoints += blockPoints;
         }
 
         #endregion

@@ -56,6 +56,7 @@ namespace StarCore.ShareTrack.ShipTracking
             if (_queuedGridTracks.Contains(grid.EntityId) || CheckAutotrack(grid))
             {
                 _queuedGridTracks.Remove(grid.EntityId);
+
                 if (!TrackedGrids.ContainsKey(grid))
                 {
                     TrackGrid(grid, false);
@@ -122,6 +123,7 @@ namespace StarCore.ShareTrack.ShipTracking
                 if (!(block is IMyCockpit) && !AutoTrackSubtypes.Contains(block.BlockDefinition.SubtypeName))
                     continue;
                 //TransferGridOwnership(grid);
+
                 return true;
             }
 
@@ -182,7 +184,7 @@ namespace StarCore.ShareTrack.ShipTracking
             long playerId = MyAPIGateway.Players.TryGetIdentityId(ShipNamesToLeaderIds[grid.DisplayName.Replace("\"", "")]);
 
             List<IMyCubeGrid> attachedGrids = new List<IMyCubeGrid>();
-            grid.GetGridGroup(GridLinkTypeEnum.Physical).GetGrids(attachedGrids);
+            grid.GetGridGroup(GridLinkTypeEnum.Mechanical).GetGrids(attachedGrids);
 
             foreach (var aGrid in attachedGrids)
                 aGrid.ChangeGridOwnership(playerId, MyOwnershipShareModeEnum.Faction);
@@ -249,19 +251,20 @@ namespace StarCore.ShareTrack.ShipTracking
 
             // Don't allow tracking grids that are already tracked in the group.
             var allAttachedGrids = new List<IMyCubeGrid>();
-            var gridGroup = grid.GetGridGroup(GridLinkTypeEnum.Physical);
+            var gridGroup = grid.GetGridGroup(GridLinkTypeEnum.Mechanical);
             if (gridGroup != null)
             {
                 gridGroup.GetGrids(allAttachedGrids);
             }
             else
             {
-                Log.Error($"Grid {grid.DisplayName} has no physical grid group");
+                Log.Error($"Grid {grid.DisplayName} has no mechanical grid group");
                 allAttachedGrids.Add(grid);
             }
 
+            int thisBlockCount = ((MyCubeGrid)grid).BlocksCount;
             foreach (var attachedGrid in allAttachedGrids)
-                if (TrackedGrids.ContainsKey(attachedGrid))
+                if (((MyCubeGrid)attachedGrid).BlocksCount > thisBlockCount || TrackedGrids.ContainsKey(attachedGrid)) // jank way to filter only largest grid
                     return;
 
             try
@@ -304,6 +307,7 @@ namespace StarCore.ShareTrack.ShipTracking
                 _queuedGridTracks.Add(gridId);
                 return;
             }
+
             TrackGrid(grid, share);
         }
 
@@ -311,7 +315,7 @@ namespace StarCore.ShareTrack.ShipTracking
         {
             // Untrack all grids in group.
             var allAttachedGrids = new List<IMyCubeGrid>();
-            grid.GetGridGroup(GridLinkTypeEnum.Physical).GetGrids(allAttachedGrids);
+            grid.GetGridGroup(GridLinkTypeEnum.Mechanical).GetGrids(allAttachedGrids);
             foreach (var attachedGrid in allAttachedGrids.Where(attachedGrid => TrackedGrids.ContainsKey(attachedGrid)))
             {
                 TrackedGrids[attachedGrid].DisposeHud();
@@ -342,7 +346,7 @@ namespace StarCore.ShareTrack.ShipTracking
         public bool IsGridTracked(IMyCubeGrid grid)
         {
             var allAttachedGrids = new List<IMyCubeGrid>();
-            grid.GetGridGroup(GridLinkTypeEnum.Physical).GetGrids(allAttachedGrids);
+            grid.GetGridGroup(GridLinkTypeEnum.Mechanical).GetGrids(allAttachedGrids);
             foreach (var attachedGrid in allAttachedGrids.Where(attachedGrid => TrackedGrids.ContainsKey(attachedGrid)))
                 return true;
             return false;
@@ -351,7 +355,7 @@ namespace StarCore.ShareTrack.ShipTracking
         public ShipTracker TryGetTracker(IMyCubeGrid grid)
         {
             var allAttachedGrids = new List<IMyCubeGrid>();
-            grid.GetGridGroup(GridLinkTypeEnum.Physical).GetGrids(allAttachedGrids);
+            grid.GetGridGroup(GridLinkTypeEnum.Mechanical).GetGrids(allAttachedGrids);
             foreach (var attachedGrid in allAttachedGrids.Where(attachedGrid => TrackedGrids.ContainsKey(attachedGrid)))
                 return TrackedGrids[attachedGrid];
             return null;

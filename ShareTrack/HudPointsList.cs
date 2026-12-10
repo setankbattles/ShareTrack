@@ -20,7 +20,6 @@ namespace StarCore.ShareTrack
     internal class HudPointsList
     {
         private readonly StringBuilder _gunTextBuilder = new StringBuilder();
-        private readonly StringBuilder _speedTextBuilder = new StringBuilder();
 
         private ShipTracker _shipTracker = null;
 
@@ -117,26 +116,13 @@ namespace StarCore.ShareTrack
 
             var totalShieldString = "None";
 
-            if (_shipTracker.MaxShieldHealth > 100)
-                totalShieldString = $"{_shipTracker.MaxShieldHealth / 100f:F2} M";
-            else if (_shipTracker.MaxShieldHealth > 1 && _shipTracker.MaxShieldHealth < 100)
-                totalShieldString = $"{_shipTracker.MaxShieldHealth:F0}0 K";
-
             var gunTextBuilder = new StringBuilder();
             foreach (var x in _shipTracker.WeaponCounts.Keys)
                 gunTextBuilder.AppendFormat("<color=Green>{0}<color=White> x {1}\n", _shipTracker.WeaponCounts[x], x);
             var gunText = gunTextBuilder.ToString();
 
-            var specialBlockTextBuilder = new StringBuilder();
-            foreach (var x in _shipTracker.SpecialBlockCounts.Keys)
-            {
-                specialBlockTextBuilder.AppendFormat("<color=Green>{0}<color=White> x {1}\n",
-                    _shipTracker.SpecialBlockCounts[x], x);
-            }
-                
-            var specialBlockText = specialBlockTextBuilder.ToString();
-
             var massString = $"{_shipTracker.Mass}";
+            var dryMassString = $"{_shipTracker.DryMass}";
 
             var thrustInKilograms = focusedGrid.GetMaxThrustInDirection(Base6Directions.Direction.Backward) / 9.81f;
             var mass = _shipTracker.Mass;
@@ -144,7 +130,6 @@ namespace StarCore.ShareTrack
 
             if (_shipTracker.Mass > 1000000) massString = $"{Math.Round(_shipTracker.Mass / 1000000f, 1):F2}m";
 
-            var twRs = $"{twr:F3}";
             var thrustString = $"{Math.Round(_shipTracker.TotalThrust, 1)}";
 
             if (_shipTracker.TotalThrust > 1000000)
@@ -154,18 +139,6 @@ namespace StarCore.ShareTrack
             var factionName = _shipTracker.Owner == null
                 ? ""
                 : MyAPIGateway.Session?.Factions?.TryGetPlayerFaction(_shipTracker.OwnerId)?.Name;
-
-            var speed = focusedGrid.GridSizeEnum == MyCubeSize.Large
-                ? MyDefinitionManager.Static.EnvironmentDefinition.LargeShipMaxSpeed
-                : MyDefinitionManager.Static.EnvironmentDefinition.SmallShipMaxSpeed;
-            var reducedAngularSpeed = 0f;
-
-            if (RtsApi != null && RtsApi.IsReady)
-            {
-                speed = (float)Math.Round(RtsApi.GetMaxSpeed(focusedGrid), 2);
-                reducedAngularSpeed = RtsApi.GetReducedAngularSpeed(focusedGrid);
-            }
-
 
             var pwrNotation = _shipTracker.TotalPower > 1000 ? "GW" : "MW";
             var tempPwr = _shipTracker.TotalPower > 1000
@@ -195,30 +168,15 @@ namespace StarCore.ShareTrack
             sb.AppendFormat("<color=Green>Owner<color=White>: {0} ", playerName);
             sb.AppendFormat("<color=Green>Faction<color=White>: {0}\n", factionName);
             sb.AppendFormat("<color=Green>Mass<color=White>: {0} kg\n", massString);
-            sb.AppendFormat("<color=Green>Heavy blocks<color=White>: {0}\n", _shipTracker.HeavyArmorCount);
+            sb.AppendFormat("<color=Green>Dry Mass<color=White>: {0} kg\n", dryMassString);
             sb.AppendFormat("<color=Green>Total blocks<color=White>: {0}\n", _shipTracker.BlockCount);
             sb.AppendFormat("<color=Green>PCU<color=White>: {0}\n", _shipTracker.PCU);
             sb.AppendFormat("<color=Green>Size<color=White>: {0}\n",
                 (focusedGrid.Max - focusedGrid.Min + Vector3I.One).ToString());
-            // sb.AppendFormat("<color=Green>Max Speed<color=White>: {0} | <color=Green>TWR<color=White>: {1}\n", speed, TWRs);
-            sb.AppendFormat(
-                "<color=Green>Max Speed<color=White>: {0} | <color=Green>Reduced Angular Speed<color=White>: {1:F2} | <color=Green>TWR<color=White>: {2}\n",
-                speed, reducedAngularSpeed, twRs);
             sb.AppendLine(); //blank line
 
             // Battle Stats
             sb.AppendLine("<color=Orange>----Battle Stats----");
-            sb.AppendFormat("<color=Green>Battle Points<color=White>: {0}\n", _shipTracker.BattlePoints);
-            sb.AppendFormat(
-                "<color=Orange>[<color=Red> {0}% <color=Orange>| <color=Green>{1}% <color=Orange>| <color=DeepSkyBlue>{2}% <color=Orange>| <color=LightGray>{3}% <color=Orange>]\n",
-                Math.Round(_shipTracker.OffensivePointsRatio * 100f), Math.Round(_shipTracker.PowerPointsRatio * 100f),
-                Math.Round(_shipTracker.MovementPointsRatio * 100f),
-                Math.Round(_shipTracker.RemainingPointsRatio * 100f));
-            sb.Append(
-                $"<color=Green>PD Investment<color=White>: <color=Orange>( <color=white>{_shipTracker.PointDefensePointsRatio * 100:N0}% <color=Orange>|<color=Crimson> {(_shipTracker.OffensivePoints == 0 ? 0 : (float)_shipTracker.PointDefensePoints / _shipTracker.OffensivePoints) * 100f:N0}%<color=Orange> )\n");
-            sb.AppendFormat(
-                "<color=Green>Shield Max HP<color=White>: {0} <color=Orange>(<color=White>{1:N0}%<color=Orange>)\n",
-                totalShieldString, _shipTracker.CurrentShieldPercent);
             sb.AppendFormat("<color=Green>Thrust<color=White>: {0}N\n", thrustString);
             sb.AppendFormat("<color=Green>Gyro<color=White>: {0}N\n", gyroString);
             sb.AppendFormat("<color=Green>Power<color=White>: {0}\n", pwr);
@@ -228,10 +186,6 @@ namespace StarCore.ShareTrack
             sb.AppendLine("<color=Orange>----Armament----");
             sb.Append(gunText);
             sb.AppendLine(); //blank line
-
-            // Blocks Info
-            sb.AppendLine("<color=Orange>----Blocks----");
-            sb.AppendLine(specialBlockText);
 
             if (!_statMessage.Message.Equals(sb))
                 _statMessage.Message = sb;
@@ -253,31 +207,11 @@ namespace StarCore.ShareTrack
                 Log.Info($"BattleShiftTCalcs Tracked grid {focusedGrid.DisplayName}. Visible: false");
             }
 
-            var totalShieldString = "None";
-
-            if (tracked.MaxShieldHealth > 100)
-                totalShieldString = $"{tracked.MaxShieldHealth / 100f:F2} M";
-            else if (tracked.MaxShieldHealth > 1 && tracked.MaxShieldHealth < 100)
-                totalShieldString = $"{tracked.MaxShieldHealth:F0}0 K";
-
             var maxSpeed = focusedGrid.GridSizeEnum == MyCubeSize.Large
                 ? MyDefinitionManager.Static.EnvironmentDefinition.LargeShipMaxSpeed
                 : MyDefinitionManager.Static.EnvironmentDefinition.SmallShipMaxSpeed;
             var reducedAngularSpeed = 0f;
             var negativeInfluence = 0f;
-
-            if (RtsApi != null && RtsApi.IsReady)
-            {
-                maxSpeed = (float)Math.Round(RtsApi.GetMaxSpeed(focusedGrid), 2);
-                reducedAngularSpeed = RtsApi.GetReducedAngularSpeed(focusedGrid);
-                negativeInfluence = RtsApi.GetNegativeInfluence(focusedGrid);
-            }
-
-            _speedTextBuilder.Clear();
-            _speedTextBuilder.Append($"\n<color=Green>Max Speed<color=White>: {maxSpeed:F2} m/s");
-            _speedTextBuilder.Append(
-                $"\n<color=Green>Reduced Angular Speed<color=White>: {reducedAngularSpeed:F2} rad/s");
-            _speedTextBuilder.Append($"\n<color=Green>Negative Influence<color=White>: {negativeInfluence:F2}");
 
             _gunTextBuilder.Clear();
             foreach (var x in tracked.WeaponCounts)
@@ -306,14 +240,10 @@ namespace StarCore.ShareTrack
 
             _gunTextBuilder.Append($"\n<color=Green>Thrust<color=White>: {thrustString} N")
                 .Append($"\n<color=Green>Gyro<color=White>: {gyroString} N")
-                .Append($"\n<color=Green>Power<color=White>: {pwr}")
-                .Append(_speedTextBuilder);
+                .Append($"\n<color=Green>Power<color=White>: {pwr}");
 
             _statMessageBattleWeaponCountsist.Message.Length = 0;
             _statMessageBattleWeaponCountsist.Message.Append(_gunTextBuilder);
-
-            _statMessageBattle.Message.Length = 0;
-            _statMessageBattle.Message.Append($"<color=White>{totalShieldString} ({(int)tracked.CurrentShieldPercent}%)");
 
             _statMessageBattle.Visible = true;
             _statMessageBattleWeaponCountsist.Visible = true;
@@ -334,7 +264,6 @@ namespace StarCore.ShareTrack
         #region APIs
 
         private WcApi WcApi => AllGridsList.I.WcApi;
-        private ShieldApi ShApi => AllGridsList.I.ShieldApi;
         private RtsApi RtsApi => AllGridsList.I.RtsApi;
         private HudAPIv2 TextHudApi => MasterSession.I.TextHudApi;
 
